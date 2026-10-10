@@ -1,0 +1,20 @@
+{
+    "pluginmetadataversion": 2,
+    "name": "Dexninja",
+    "author": "Lain Iwakura",
+    "api": ["rust"],
+    "license": {
+        "name": "0BSD"
+    },
+    "description": "adds support for Android Dex files (Smali architecture + Dex view)",
+    "longdescription": "parses Dex files, lays out one function per method, and disassembles Dalvik bytecode via the dalvik crate",
+    "version": "0.1.0",
+    "minimumbinaryninjaversion": 5002,
+    "platforms": ["Linux", "Darwin", "Windows"],
+    "type": ["binaryview", "architecture"],
+    "installinstructions": {
+        "Linux": "cargo build --release, then copy target/release/libdexninja.so to ~/.binaryninja/plugins/",
+        "Darwin": "cargo build --release, then copy target/release/libdexninja.dylib to ~/Library/Application Support/Binary Ninja/plugins/",
+        "Windows": "cargo build --release, then copy target\\release\\dexninja.dll to %APPDATA%\\Binary Ninja\\plugins\\"
+    }
+}
