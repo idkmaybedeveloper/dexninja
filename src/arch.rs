@@ -4,7 +4,7 @@ use binaryninja::Endianness;
 use binaryninja::architecture::{
     Architecture, BranchKind, CoreArchitecture, CustomArchitectureHandle, ImplicitRegisterExtend,
     InstructionInfo, Register as RegisterTrait, RegisterId, RegisterInfo, UnusedFlag,
-    UnusedIntrinsic, UnusedRegisterStack, UnusedRegisterStackInfo,
+    UnusedIntrinsic, UnusedRegisterStack,
 };
 use binaryninja::disassembly::{InstructionTextToken, InstructionTextTokenKind};
 use binaryninja::low_level_il::LowLevelILMutableFunction;
@@ -163,6 +163,7 @@ fn addr_tok(target: u64) -> InstructionTextToken {
         InstructionTextTokenKind::PossibleAddress {
             value: target,
             size: Some(4),
+            operand: None,
         },
     )
 }
@@ -178,6 +179,7 @@ fn method_ref(df: &DexFile, method_idx: u16, out: &mut Vec<InstructionTextToken>
             InstructionTextTokenKind::PossibleAddress {
                 value: off,
                 size: Some(4),
+                operand: None,
             },
         )),
         None => out.push(txt(name)),
@@ -446,7 +448,7 @@ fn build_tokens(inst: &Instruction, addr: u64, df: Option<&DexFile>) -> Vec<Inst
 
 impl Architecture for Smali {
     type Handle = CustomArchitectureHandle<Self>;
-    type RegisterStackInfo = UnusedRegisterStackInfo<Self::Register>;
+    type RegisterStackInfo = Self::RegisterStack;
     type RegisterStack = UnusedRegisterStack<Self::Register>;
     type Register = SmaliReg;
     type RegisterInfo = SmaliReg;

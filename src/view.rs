@@ -2,12 +2,10 @@
 use std::sync::Arc;
 
 use binaryninja::architecture::{ArchitectureExt, CoreArchitecture};
-use binaryninja::binary_view::{BinaryView, BinaryViewBase, BinaryViewExt, Result};
-use binaryninja::custom_binary_view::{
-    BinaryViewType, BinaryViewTypeBase, CustomBinaryView, CustomBinaryViewType, CustomView,
-    CustomViewBuilder,
+use binaryninja::binary_view::{
+    BinaryView, BinaryViewBase, CustomBinaryView, CustomBinaryViewType,
 };
-use binaryninja::rc::Ref;
+use binaryninja::logger::{BnLogLevel, bn_log_with_session};
 use binaryninja::section::{SectionBuilder, Semantics};
 use binaryninja::segment::{SegmentBuilder, SegmentFlags};
 use binaryninja::symbol::{SymbolBuilder, SymbolType};
@@ -25,63 +23,41 @@ fn is_dex(data: &BinaryView) -> bool {
     DEX_MAGICS.iter().any(|m| buf == *m)
 }
 
-pub struct DexArgs {
-    df: Arc<DexFile>,
-    len: u64,
-}
+pub struct DexViewType;
 
-pub struct DexViewType {
-    pub view_type: BinaryViewType,
-}
+impl CustomBinaryViewType for DexViewType {
+    type CustomBinaryView = DexView;
+    const NAME: &'static str = "Dex";
+    const LONG_NAME: &'static str = "Android Dex file";
 
-impl AsRef<BinaryViewType> for DexViewType {
-    fn as_ref(&self) -> &BinaryViewType {
-        &self.view_type
-    }
-}
-
-impl BinaryViewTypeBase for DexViewType {
     fn is_valid_for(&self, data: &BinaryView) -> bool {
         is_dex(data)
     }
-}
 
-impl CustomBinaryViewType for DexViewType {
-    fn create_custom_view<'builder>(
-        &self,
-        data: &BinaryView,
-        builder: CustomViewBuilder<'builder, Self>,
-    ) -> Result<CustomView<'builder>> {
+    fn create_binary_view(&self, data: &BinaryView) -> Result<DexView, ()> {
         let len = data.len();
         let raw = data.read_vec(0, len as usize);
-        let df = dex::parse(raw).map_err(|e| log::error!("dexninja: {e}"))?;
-        builder.create::<DexView>(
-            data,
-            DexArgs {
-                df: Arc::new(df),
-                len,
-            },
-        )
+        let df = dex::parse(raw).map_err(|e| {
+            bn_log_with_session(
+                data.file().session_id(),
+                "dexninja",
+                BnLogLevel::ErrorLog,
+                &e.to_string(),
+            );
+        })?;
+        Ok(DexView {
+            df: Arc::new(df),
+            len,
+        })
     }
 }
 
 pub struct DexView {
-    inner: Ref<BinaryView>,
     df: Arc<DexFile>,
     len: u64,
 }
 
-impl AsRef<BinaryView> for DexView {
-    fn as_ref(&self) -> &BinaryView {
-        &self.inner
-    }
-}
-
 impl BinaryViewBase for DexView {
-    fn entry_point(&self) -> u64 {
-        0
-    }
-
     fn default_endianness(&self) -> binaryninja::Endianness {
         binaryninja::Endianness::LittleEndian
     }
@@ -91,30 +67,25 @@ impl BinaryViewBase for DexView {
     }
 }
 
-unsafe impl CustomBinaryView for DexView {
-    type Args = DexArgs;
-
-    fn new(handle: &BinaryView, args: &Self::Args) -> Result<Self> {
-        Ok(Self {
-            inner: handle.to_owned(),
-            df: args.df.clone(),
-            len: args.len,
-        })
-    }
-
-    fn init(&mut self, _args: Self::Args) -> Result<()> {
+impl CustomBinaryView for DexView {
+    fn initialize(&mut self, view: &BinaryView) -> bool {
+        let file = view.file();
         let Some(arch) = CoreArchitecture::by_name("Smali") else {
-            log::error!("dexninja: Smali architecture not registered");
-            return Err(());
+            bn_log_with_session(
+                file.session_id(),
+                "dexninja",
+                BnLogLevel::ErrorLog,
+                "Smali architecture not registered",
+            );
+            return false;
         };
-        self.set_default_arch(&arch);
+        view.set_default_arch(&arch);
         let platform = arch.standalone_platform();
         if let Some(platform) = &platform {
-            self.set_default_platform(platform);
+            view.set_default_platform(platform);
         }
 
-        // identity-map the whole file so file offsets are addresses
-        self.add_segment(
+        view.add_segment(
             SegmentBuilder::new(0..self.len)
                 .parent_backing(0..self.len)
                 .flags(
@@ -127,7 +98,7 @@ unsafe impl CustomBinaryView for DexView {
                 .is_auto(true),
         );
 
-        let df = self.df.clone();
+        let df = &self.df;
         for class in &df.classes {
             for method in class
                 .direct_methods
@@ -138,7 +109,7 @@ unsafe impl CustomBinaryView for DexView {
                 let off = code.insns_off;
                 let name = df.method_signature(method.method_idx, method.access_flags);
 
-                self.add_section(
+                view.add_section(
                     SectionBuilder::new(
                         format!("code_{off:x}"),
                         off..off + code.insns_size as u64 * 2,
@@ -147,19 +118,19 @@ unsafe impl CustomBinaryView for DexView {
                     .is_auto(true),
                 );
 
-                self.define_auto_symbol(
+                view.define_auto_symbol(
                     &SymbolBuilder::new(SymbolType::Function, name, off).create(),
                 );
 
                 if let Some(platform) = &platform {
-                    self.add_auto_function_ext(off, platform, None);
+                    view.add_auto_function_with_platform(off, platform);
                 }
 
                 for t in &code.tries {
                     let start = off + t.start_addr as u64 * 2;
                     let end = start + t.insn_count as u64 * 2;
-                    self.set_comment_at(start, &format!(":try_start_{:x}", t.start_addr));
-                    self.set_comment_at(
+                    view.set_comment_at(start, &format!(":try_start_{:x}", t.start_addr));
+                    view.set_comment_at(
                         end,
                         &format!(
                             ":try_end_{:x}\n{}",
@@ -171,7 +142,7 @@ unsafe impl CustomBinaryView for DexView {
             }
         }
 
-        registry::insert_current(self.file().filename(), df);
-        Ok(())
+        registry::insert_current(file.file_path(), Arc::clone(df));
+        true
     }
 }

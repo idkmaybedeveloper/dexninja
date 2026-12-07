@@ -7,8 +7,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-binaryninja = { git = "https://github.com/Vector35/binaryninja-api.git", tag = "stable/5.2.8722" }
-binaryninjacore-sys = { git = "https://github.com/Vector35/binaryninja-api.git", tag = "stable/5.2.8722" }
+binaryninja = { git = "https://github.com/Vector35/binaryninja-api.git", tag = "stable/6.0.10905" }
+binaryninjacore-sys = { git = "https://github.com/Vector35/binaryninja-api.git", tag = "stable/6.0.10905" }
 # fork with DEX 038+ opcode support (invoke-polymorphic/custom, const-method-handle/type)
 dalvik = { git = "https://github.com/idkmaybedeveloper/dalvik2" }
-log = "0.4"

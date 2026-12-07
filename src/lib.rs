@@ -1,9 +1,7 @@
 //! Binary Ninja plugin adding support for Android Dex files.
 
 use binaryninja::architecture::register_architecture;
-use binaryninja::custom_binary_view::register_view_type;
-use binaryninja::logger::Logger;
-use log::LevelFilter;
+use binaryninja::binary_view::register_binary_view_type;
 
 mod arch;
 mod dex;
@@ -18,15 +16,11 @@ use view::DexViewType;
 #[unsafe(no_mangle)]
 #[allow(non_snake_case)]
 pub extern "C" fn CorePluginInit() -> bool {
-    Logger::new("dexninja").with_level(LevelFilter::Info).init();
-
     register_architecture("Smali", |custom_handle, handle| {
         Smali::new(handle, custom_handle)
     });
 
-    register_view_type("Dex", "Android Dex file", |view_type| DexViewType {
-        view_type,
-    });
+    register_binary_view_type(DexViewType);
 
     true
 }
